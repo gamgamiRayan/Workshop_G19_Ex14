@@ -1,62 +1,66 @@
 #include <iostream>
 #include <filesystem>
-#include <cstdlib>
 #include <fstream>
 #include <string>
-#include "json.hpp" // json.hpp must be in src/
+#include "json.hpp"  // nlohmann JSON library
 
 namespace fs = std::filesystem;
 using json = nlohmann::json;
 
-// Read JSON config
-bool readConfig(const fs::path& path, std::string& commitMessage) {
+// Read config.json (repo_path and commit_message)
+bool readConfig(const std::string& path, std::string& repoPath, std::string& commitMessage) {
     std::ifstream file(path);
-    if (!file.is_open()) return false;
-
-    try {
-        json j;
-        file >> j;
-        commitMessage = j.at("commit_message").get<std::string>();
-    } catch (const std::exception& e) {
-        std::cerr << "Erreur JSON : " << e.what() << std::endl;
+    if (!file.is_open()) {
         return false;
     }
-
+    json j;
+    file >> j;
+    if (!j.contains("repo_path") || !j.contains("commit_message")) return false;
+    repoPath = j["repo_path"];
+    commitMessage = j["commit_message"];
     return true;
 }
 
+// Check if path contains "build" (ignore build folder)
+bool shouldIgnore(const fs::path& path) {
+    std::string str = path.string();
+    return str.find("build") != std::string::npos;
+}
+
 int main() {
-    // Determine project root = folder containing config.json
-    fs::path exePath = fs::current_path(); // current build folder
-    fs::path configPath = exePath.parent_path() / "config.json";
-
-    if (!fs::exists(configPath)) {
-        std::cerr << "Impossible de trouver config.json dans " << configPath << std::endl;
-        return 1;
-    }
-
+    std::string repoPath;
     std::string commitMessage;
-    if (!readConfig(configPath, commitMessage)) {
-        std::cerr << "Impossible de lire config.json dans " << configPath << std::endl;
+
+    // Read config from root config.json
+    if (!readConfig("../config.json", repoPath, commitMessage)) {
+        std::cerr << "Impossible de lire config.json\n";
         return 1;
     }
 
-    fs::path repoPath = configPath.parent_path(); // repo is the folder containing config.json
     std::cout << "Parcours du dossier : " << repoPath << std::endl;
 
-    // Add all files
+    // Add all files except build/
     for (const auto& entry : fs::recursive_directory_iterator(repoPath)) {
-        if (fs::is_regular_file(entry)) {
+        if (fs::is_regular_file(entry) && !shouldIgnore(entry.path())) {
             std::string command = "git add \"" + entry.path().string() + "\"";
             std::system(command.c_str());
         }
     }
 
-    // Commit and push
+    // Commit changes
     std::string commitCmd = "git commit -m \"" + commitMessage + "\"";
-    std::system(commitCmd.c_str());
-    std::system("git push");
+    int commitResult = std::system(commitCmd.c_str());
+    if (commitResult != 0) {
+        std::cout << "Rien à committer.\n";
+    }
 
-    std::cout << "Toutes les sources et documents ont été poussés sur GitHub !" << std::endl;
+    // Push changes
+    int pushResult = std::system("git push");
+    if (pushResult != 0) {
+        std::cerr << "Erreur lors du push. Vérifiez l'URL du dépôt et vos identifiants.\n";
+        return 1;
+    }
+
+    std::cout << "Toutes les sources et documents ont été poussés sur GitHub !\n";
     return 0;
 }
