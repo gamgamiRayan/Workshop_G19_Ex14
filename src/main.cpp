@@ -3,31 +3,45 @@
 #include <cstdlib>
 #include <fstream>
 #include <string>
+#include "json.hpp" // json.hpp must be in src/
 
 namespace fs = std::filesystem;
+using json = nlohmann::json;
 
-// Simple function to read two lines from config.json
-bool readConfig(const std::string& path, std::string& repoPath, std::string& commitMessage) {
+// Read JSON config
+bool readConfig(const fs::path& path, std::string& commitMessage) {
     std::ifstream file(path);
-    if (!file.is_open()) {
+    if (!file.is_open()) return false;
+
+    try {
+        json j;
+        file >> j;
+        commitMessage = j.at("commit_message").get<std::string>();
+    } catch (const std::exception& e) {
+        std::cerr << "Erreur JSON : " << e.what() << std::endl;
         return false;
     }
 
-    std::getline(file, repoPath);       // First line = repo path
-    std::getline(file, commitMessage);  // Second line = commit message
     return true;
 }
 
 int main() {
-    std::string repoPath;
-    std::string commitMessage;
+    // Determine project root = folder containing config.json
+    fs::path exePath = fs::current_path(); // current build folder
+    fs::path configPath = exePath.parent_path() / "config.json";
 
-    // Read config from config.txt (2 lines)
-    if (!readConfig("../config.txt", repoPath, commitMessage)) {
-        std::cerr << "Impossible de lire config.txt\n";
+    if (!fs::exists(configPath)) {
+        std::cerr << "Impossible de trouver config.json dans " << configPath << std::endl;
         return 1;
     }
 
+    std::string commitMessage;
+    if (!readConfig(configPath, commitMessage)) {
+        std::cerr << "Impossible de lire config.json dans " << configPath << std::endl;
+        return 1;
+    }
+
+    fs::path repoPath = configPath.parent_path(); // repo is the folder containing config.json
     std::cout << "Parcours du dossier : " << repoPath << std::endl;
 
     // Add all files
@@ -45,4 +59,4 @@ int main() {
 
     std::cout << "Toutes les sources et documents ont été poussés sur GitHub !" << std::endl;
     return 0;
-};
+}
